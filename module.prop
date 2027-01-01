@@ -1,8 +1,8 @@
 id=acc
 domain=vr25
 name=ACC WebUI
-version=v1.1-test34
-versionCode=79
+version=v1.1
+versionCode=80
 author=Gürsu Bilişim (VR25, Farrukh2002)
 description=Web interface for Advanced Charging Controller: charge limits, charging switches, temperature and profiles.
 updateJson=https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/module.json

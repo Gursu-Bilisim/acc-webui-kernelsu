@@ -1,3 +1,6 @@
+**v1.1 (versionCode 80)**
+- First stable release of the v1.1 series. Same code as v1.1-test34; the test entries below list every change
+
 **v1.1-test34 (versionCode 79)**
 - ACC: acc -u installs from this project's release channel. It used to install VR25's upstream build, which removed the WebUI
 - ACC: acc -u verifies the server certificate and installs only a complete download. It now needs curl; without it, update from the root manager

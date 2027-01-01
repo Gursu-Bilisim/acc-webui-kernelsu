@@ -1,6 +1,6 @@
 {
-    "version": "v1.1-test34",
-    "versionCode": 79,
-    "zipUrl": "https://github.com/Gursu-Bilisim/acc-webui-kernelsu/releases/download/v1.1-test34/acc-webui_v1.1-test34.zip",
+    "version": "v1.1",
+    "versionCode": 80,
+    "zipUrl": "https://github.com/Gursu-Bilisim/acc-webui-kernelsu/releases/download/v1.1/acc-webui_v1.1.zip",
     "changelog": "https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/changelog.md"
 }
