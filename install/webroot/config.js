@@ -22,26 +22,89 @@ document.addEventListener('DOMContentLoaded', function() {
         let lastError;
 
         for (const path of pathsToTry) {
-            try {
-                debugLog(`Trying ACC path: ${path} ${args.join(' ')}`, 'DEBUG');
-                const result = await commandExecutor.exec(path, args, timeout);
-
-                // If successful, update the accPath
-                if (path !== accPath) {
-                    accPath = path;
-                    window.ACC = window.ACC || {};
-                    window.ACC.accPath = path;
-                    debugLog(`Discovered ACC at: ${path}`, 'INFO');
-                }
-
-                return result;
-            } catch (e) {
-                lastError = e;
+            debugLog(`Trying ACC path: ${path} ${args.join(' ')}`, 'DEBUG');
+            const res = await commandExecutor.execRaw(path, args, timeout);
+            if (res.errno === 126 || res.errno === 127) {
+                // not found / not executable: try the next location
+                lastError = res.stderr || `exit ${res.errno}`;
                 continue;
             }
+            if (path !== accPath) {
+                accPath = path;
+                window.ACC.accPath = path;
+                debugLog(`Discovered ACC at: ${path}`, 'INFO');
+            }
+            if (res.errno !== 0) {
+                // ACC ran and refused. Trying the other paths would only repeat the same refusal.
+                throw new Error((res.stderr || res.stdout).trim() || `acc exited with code ${res.errno}`);
+            }
+            return res.stdout;
         }
 
-        throw new Error(`All ACC paths failed. Last error: ${lastError}`);
+        throw new Error(`ACC not found. Last error: ${lastError}`);
+    }
+
+    // nohup+setsid keeps the daemon alive on APatch/FolkPatch after the shell closes
+    function restartDaemon() {
+        return commandExecutor.execRaw('su', ['-c',
+            `nohup setsid ${accPath || 'acc'} -D restart >/dev/null 2>&1 &`], 10000)
+            .catch(e => console.warn("Could not restart accd:", e));
+    }
+
+    // acc -s prints text values in double quotes; the quotes are not part of the value.
+    function parseConfig(text) {
+        const map = {};
+        text.split('\n').forEach(line => {
+            const m = line.match(/^\s*([a-z_]+)=(.*)$/);
+            if (m) map[m[1]] = m[2].trim().replace(/^"(.*)"$/, '$1').trim();
+        });
+        return map;
+    }
+
+    // Settings shown in the form: [ACC property, element id, value when ACC reports none]
+    const FIELDS = [
+        ['pause_capacity', 'pause-capacity', ''],
+        ['resume_capacity', 'resume-capacity', ''],
+        ['shutdown_capacity', 'shutdown-capacity', ''],
+        ['capacity_mask', 'capacity-mask', 'false'],
+        ['max_charging_current', 'max-current', ''],
+        ['max_charging_voltage', 'max-voltage', ''],
+        ['temp_level', 'temp-level', '0'],
+        ['prioritize_batt_idle_mode', 'prioritize-idle', 'true'],
+        ['force_off', 'force-off', 'false'],
+        ['reboot_resume', 'reboot-resume', 'false'],
+        ['reset_batt_stats_on_pause', 'reset-batt-stats-on-pause', 'false'],
+        ['reset_batt_stats_on_plug', 'reset-batt-stats-on-plug', 'false'],
+        ['reset_batt_stats_on_unplug', 'reset-batt-stats-on-unplug', 'false'],
+        ['cooldown_capacity', 'cooldown-capacity', '101'],
+        ['cooldown_temp', 'cooldown-temp', '45'],
+        ['cooldown_current', 'cooldown-current', ''],
+        ['cooldown_charge', 'cooldown-charge', ''],
+        ['cooldown_pause', 'cooldown-pause', ''],
+        ['batt_status_override', 'batt-status-override', ''],
+        ['idle_apps', 'idle-apps', ''],
+        ['run_cmd_on_pause', 'run-cmd-on-pause', ''],
+        ['apply_on_boot', 'apply-on-boot', ''],
+        ['apply_on_plug', 'apply-on-plug', '']
+    ];
+    const LOCKED = / --$/;   // "switch on off --" = chosen by the user; without "--" ACC is in automatic mode
+    let fixedSwitch = '';    // the user-chosen switch from the config, or '' for automatic
+    let loadedValues = null; // form values right after loading; saving sends only what differs
+
+    function formValues() {
+        const values = {};
+        FIELDS.forEach(([prop, id]) => { values[prop] = document.getElementById(id).value.trim(); });
+        values.charging_switch = document.getElementById('charging-switch').value;
+        return values;
+    }
+
+    // Select the configured switch, adding it if the device list does not contain it
+    function showFixedSwitch() {
+        const select = document.getElementById('charging-switch');
+        if (fixedSwitch && ![...select.options].some(o => o.value === fixedSwitch)) {
+            select.add(new Option(fixedSwitch, fixedSwitch));
+        }
+        select.value = fixedSwitch;
     }
 
     // Show settings panel when system verification is complete
@@ -83,14 +146,19 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
+    function profilePath(name) {
+        const clean = name.trim();
+        if (!/^[\p{L}\p{N} ._-]+$/u.test(clean) || clean.startsWith('.')) {
+            throw new Error("use letters, digits, spaces, dots, dashes or underscores in the name");
+        }
+        return `/data/adb/vr25/acc-data/profiles/${clean}.conf`;
+    }
+
     // Initialize config UI
     function initializeConfigUI() {
         document.getElementById('settings-panel').classList.add('loading');
 
-        Promise.all([
-            loadCurrentConfig(),
-            loadChargingSwitches()
-        ]).finally(() => {
+        loadChargingSwitches().then(loadCurrentConfig).finally(() => {
             document.getElementById('settings-panel').classList.remove('loading');
         });
 
@@ -123,9 +191,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const profileName = prompt("Enter profile name:");
             if (profileName && profileName.trim()) {
                 try {
-                    await commandExecutor.exec('mkdir', ['-p', '/data/adb/vr25/acc-data/profiles']);
+                    const file = profilePath(profileName);
                     const config = await executeAccCommand(['-s']);
-                    await commandExecutor.exec('sh', ['-c', `echo '${config.replace(/'/g, "'\\''")}' > /data/adb/vr25/acc-data/profiles/${profileName.trim()}.conf`]);
+                    await commandExecutor.exec('sh', ['-c',
+                        `mkdir -p /data/adb/vr25/acc-data/profiles && printf '%s\\n' "$1" > "$2"`, 'sh', config, file]);
                     showError(`Profile "${profileName}" saved successfully!`, 'success');
                     setTimeout(hideError, 3000);
                     logManager.info(`Profile ${profileName} saved`);
@@ -140,25 +209,14 @@ document.addEventListener('DOMContentLoaded', function() {
             const profileName = prompt("Enter profile name to load:");
             if (profileName && profileName.trim()) {
                 try {
-                    const profileConfig = await commandExecutor.exec('cat', [`/data/adb/vr25/acc-data/profiles/${profileName.trim()}.conf`]);
-                    const lines = profileConfig.split('\n').filter(l => l.trim() && l.includes('='));
-                    
-                    for (const line of lines) {
-                        await executeAccCommand(['-s', line.trim()]);
-                    }
-                    
+                    const profile = parseConfig(await commandExecutor.exec('cat', [profilePath(profileName)]));
+                    delete profile.acc_version; // information only, not a setting
+                    await executeAccCommand(['-s', ...Object.entries(profile).map(([k, v]) => `${k}=${v}`)], 30000);
+                    await restartDaemon();
                     await loadCurrentConfig();
                     showError(`Profile "${profileName}" loaded successfully!`, 'success');
                     setTimeout(hideError, 3000);
                     logManager.info(`Profile ${profileName} loaded`);
-                    
-                    try {
-                        await commandExecutor.exec('pkill', ['-f', 'accd']);
-                        await new Promise(resolve => setTimeout(resolve, 1000));
-                        await executeAccCommand(['--init']);
-                    } catch (e) {
-                        console.warn("Could not restart accd:", e);
-                    }
                 } catch (e) {
                     showError(`Failed to load profile: ${e}`, 'error');
                     logManager.error(`Load profile error: ${e}`);
@@ -197,77 +255,33 @@ document.addEventListener('DOMContentLoaded', function() {
     // Load current ACC configuration
     async function loadCurrentConfig() {
         try {
-            const config = await executeAccCommand(['-s']);
-            const configLines = config.split('\n').filter(line => line.trim());
-
-            // Parse config
-            const configMap = {};
-            configLines.forEach(line => {
-                const match = line.match(/^([^=]+)=(.*)$/);
-                if (match) {
-                    configMap[match[1].trim()] = match[2].trim();
-                }
+            const configMap = parseConfig(await executeAccCommand(['-s']));
+            FIELDS.forEach(([prop, id, fallback]) => {
+                document.getElementById(id).value = configMap[prop] || fallback;
             });
-            document.getElementById('pause-capacity').value = configMap.pause_capacity || '';
-            document.getElementById('resume-capacity').value = configMap.resume_capacity || '';
-            document.getElementById('shutdown-capacity').value = configMap.shutdown_capacity || '';
-            document.getElementById('capacity-mask').value = configMap.capacity_mask || 'false';
-            document.getElementById('max-current').value = configMap.max_charging_current || '';
-            document.getElementById('max-voltage').value = configMap.max_charging_voltage || '';
-            document.getElementById('temp-level').value = configMap.temp_level || '0';
-            document.getElementById('prioritize-idle').value = configMap.prioritize_batt_idle_mode || 'true';
-            document.getElementById('force-off').value = configMap.force_off || 'false';
-            document.getElementById('reboot-resume').value = configMap.reboot_resume || 'false';
-            document.getElementById('reset-batt-stats-on-pause').value = configMap.reset_batt_stats_on_pause || 'false';
-            document.getElementById('reset-batt-stats-on-plug').value = configMap.reset_batt_stats_on_plug || 'false';
-            document.getElementById('reset-batt-stats-on-unplug').value = configMap.reset_batt_stats_on_unplug || 'false';
-            document.getElementById('cooldown-capacity').value = configMap.cooldown_capacity || '101';
-            document.getElementById('cooldown-temp').value = configMap.cooldown_temp || '45';
-            document.getElementById('cooldown-current').value = configMap.cooldown_current || '';
-            document.getElementById('cooldown-charge').value = configMap.cooldown_charge || '';
-            document.getElementById('cooldown-pause').value = configMap.cooldown_pause || '';
-            document.getElementById('charging-switch').value = configMap.charging_switch || '';
-            // Show which switch the daemon uses on the Config summary card. Try in order:
-            // 1) /dev/.vr25/acc/.sw  - the switch the daemon is using right now (only set while
-            //    charging is actively held off; usually empty otherwise)
-            // 2) config charging_switch - a fixed switch, or the last one auto mode wrote
-            // 3) first [d]/[i] tagged line in working-switches.log - the one auto mode will most
-            //    likely pick (a guess, labelled as such)
+            const configured = configMap.charging_switch || '';
+            fixedSwitch = LOCKED.test(configured) ? configured.replace(LOCKED, '') : '';
+            showFixedSwitch();
+            loadedValues = formValues();
+
+            // Active Switch on the Config card, in order: the switch in use right now (.sw, only
+            // set while charging is held off), the one the user fixed, the one automatic mode
+            // settled on (stored in the config without the "--" mark), then a labelled guess.
             const activeEl = document.getElementById('active-switch');
             if (activeEl) {
-                const clean = s => (s || '').replace(/^[\s"'()]+|[\s"'()]+$/g, '').trim();
-                let label = 'Automatic';
+                let live = '', guess = '';
                 try {
-                    // 1) live switch in use
-                    const sw = await commandExecutor.execRaw('sh', ['-c',
-                        `cat /dev/.vr25/acc/.sw 2>/dev/null`], 5000);
-                    const live = clean((sw.stdout || '').replace(/^chargingSwitch=/, ''));
-                    if (live) {
-                        label = live;
-                    } else {
-                        // 2) config value (fixed or last written)
-                        const cs = clean(configMap.charging_switch || '');
-                        if (cs) {
-                            label = cs;
-                        } else {
-                            // 3) likely pick from working-switches.log (guess)
-                            const ws = await commandExecutor.execRaw('sh', ['-c',
-                                `grep -E '^\\[[di]\\] ' /data/adb/vr25/acc-data/logs/working-switches.log 2>/dev/null | head -1`], 5000);
-                            const guess = clean((ws.stdout || '').replace(/^\[[di]\]\s*/, '').replace(/\{[^}]*\}/g, ''));
-                            label = guess ? `Automatic (likely: ${guess})` : 'Automatic';
-                        }
-                    }
-                } catch (e) {
-                    const cs = clean(configMap.charging_switch || '');
-                    label = cs || 'Automatic';
-                }
-                activeEl.textContent = label;
+                    const res = await commandExecutor.execRaw('sh', ['-c',
+                        'cat /dev/.vr25/acc/.sw 2>/dev/null; echo @log; ' +
+                        `grep -m1 -E '^\\[[di]\\] ' /data/adb/vr25/acc-data/logs/working-switches.log 2>/dev/null`], 5000);
+                    const [sw, log = ''] = res.stdout.split('@log');
+                    live = sw.trim().replace(/^chargingSwitch=\(?\s*|\s*\)$/g, '').replace(LOCKED, '');
+                    guess = switchFromLog(log);
+                } catch (e) { /* the config alone still gives an answer */ }
+                activeEl.textContent = live || fixedSwitch ||
+                    (configured ? `Automatic (using: ${configured})` :
+                        guess ? `Automatic (likely: ${guess})` : 'Automatic');
             }
-            document.getElementById('batt-status-override').value = configMap.batt_status_override || '';
-            document.getElementById('idle-apps').value = configMap.idle_apps || '';
-            document.getElementById('run-cmd-on-pause').value = configMap.run_cmd_on_pause || '';
-            document.getElementById('apply-on-boot').value = configMap.apply_on_boot || '';
-            document.getElementById('apply-on-plug').value = configMap.apply_on_plug || '';
 
             logManager.info("Configuration loaded into UI");
         } catch (e) {
@@ -276,126 +290,63 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    // Load available charging switches
+    // "[d] battery/input_suspend 0 1 {mcc}" -> "battery/input_suspend 0 1"
+    function switchFromLog(line) {
+        return (line || '').trim().replace(/^\[[a-z]\]\s+/i, '').replace(/\s*\{[^}]*\}\s*$/, '');
+    }
+
+    // Offer the switches ACC can use now plus those that passed Test Switches, minus disabled ones
     async function loadChargingSwitches() {
         try {
-            const switches = await executeAccCommand(['-s', 's::']);
-            const switchSelect = document.getElementById('charging-switch');
+            const res = await commandExecutor.execRaw('sh', ['-c',
+                'cat /dev/.vr25/acc/ch-switches /data/adb/vr25/acc-data/logs/working-switches.log 2>/dev/null; ' +
+                'echo @disabled; cat /data/adb/vr25/acc-data/webui-excluded-switches 2>/dev/null']);
+            const [known, disabled = ''] = res.stdout.split('@disabled');
+            const off = new Set(disabled.split('\n').map(l => l.trim()));
+            const switches = [...new Set(known.split('\n').map(switchFromLog))]
+                .filter(l => /^\S*\/\S*\s+\S+\s+\S+/.test(l) && !off.has(l)).sort();
 
-            // Clear existing options except the first (Automatic)
-            while (switchSelect.options.length > 1) {
-                switchSelect.remove(1);
-            }
-
-            switches.split('\n').forEach(line => {
-                if (line.trim()) {
-                    const option = document.createElement('option');
-                    option.value = line.split(' ')[0];
-                    option.textContent = line;
-                    switchSelect.appendChild(option);
-                }
-            });
+            const select = document.getElementById('charging-switch');
+            select.length = 1; // keep "Automatic"
+            switches.forEach(line => select.add(new Option(line, line)));
+            showFixedSwitch();
         } catch (e) {
-            console.error("Failed to load charging switches:", e);
             logManager.error(`Failed to load charging switches: ${e}`);
         }
     }
 
-    // Save configuration to ACC
+    // Send only the settings that changed, in a single acc call. ACC then checks pause and
+    // resume levels together, and slow devices do not start ACC once per setting.
     async function saveConfig() {
+        if (!loadedValues) {
+            showError("Load the current configuration first.", 'warn');
+            return;
+        }
+        const values = formValues();
+        const changed = Object.keys(values).filter(k => values[k] !== loadedValues[k]);
+        if (!changed.length) {
+            showError("No changes to save.", 'info');
+            return;
+        }
+        // the cooldown cycle is a pair
+        if (changed.includes('cooldown_charge') !== changed.includes('cooldown_pause')) {
+            changed.push(changed.includes('cooldown_charge') ? 'cooldown_pause' : 'cooldown_charge');
+        }
+        const args = changed.map(k => {
+            const v = k === 'charging_switch' && values[k] ? `${values[k]} --` : values[k];
+            return `${k}=${v}`;
+        });
         try {
-            let commands = [];
-
-            // Basic settings
-            if (document.getElementById('pause-capacity').value) {
-                commands.push(`pause_capacity=${document.getElementById('pause-capacity').value}`);
-            }
-            if (document.getElementById('resume-capacity').value) {
-                commands.push(`resume_capacity=${document.getElementById('resume-capacity').value}`);
-            }
-            if (document.getElementById('shutdown-capacity').value) {
-                commands.push(`shutdown_capacity=${document.getElementById('shutdown-capacity').value}`);
-            }
-            commands.push(`capacity_mask=${document.getElementById('capacity-mask').value}`);
-
-            // Limits
-            if (document.getElementById('max-current').value) {
-                commands.push(`max_charging_current=${document.getElementById('max-current').value}`);
-            }
-            if (document.getElementById('max-voltage').value) {
-                commands.push(`max_charging_voltage=${document.getElementById('max-voltage').value}`);
-            }
-            if (document.getElementById('temp-level').value) {
-                commands.push(`temp_level=${document.getElementById('temp-level').value}`);
-            }
-
-            // Advanced settings
-            commands.push(`prioritize_batt_idle_mode=${document.getElementById('prioritize-idle').value}`);
-            commands.push(`force_off=${document.getElementById('force-off').value}`);
-            commands.push(`reboot_resume=${document.getElementById('reboot-resume').value}`);
-            commands.push(`reset_batt_stats_on_pause=${document.getElementById('reset-batt-stats-on-pause').value}`);
-            commands.push(`reset_batt_stats_on_plug=${document.getElementById('reset-batt-stats-on-plug').value}`);
-            commands.push(`reset_batt_stats_on_unplug=${document.getElementById('reset-batt-stats-on-unplug').value}`);
-
-            // Cooldown settings
-            if (document.getElementById('cooldown-capacity').value) {
-                commands.push(`cooldown_capacity=${document.getElementById('cooldown-capacity').value}`);
-            }
-            if (document.getElementById('cooldown-temp').value) {
-                commands.push(`cooldown_temp=${document.getElementById('cooldown-temp').value}`);
-            }
-            if (document.getElementById('cooldown-current').value) {
-                commands.push(`cooldown_current=${document.getElementById('cooldown-current').value}`);
-            }
-            if (document.getElementById('cooldown-charge').value && document.getElementById('cooldown-pause').value) {
-                commands.push(`cooldown_charge=${document.getElementById('cooldown-charge').value}`);
-                commands.push(`cooldown_pause=${document.getElementById('cooldown-pause').value}`);
-            }
-
-            // Other settings
-            if (document.getElementById('charging-switch').value) {
-                commands.push(`charging_switch=${document.getElementById('charging-switch').value}`);
-            }
-            if (document.getElementById('batt-status-override').value) {
-                commands.push(`batt_status_override=${document.getElementById('batt-status-override').value}`);
-            }
-            if (document.getElementById('idle-apps').value) {
-                commands.push(`idle_apps=${document.getElementById('idle-apps').value}`);
-            }
-            if (document.getElementById('run-cmd-on-pause').value) {
-                commands.push(`run_cmd_on_pause=${document.getElementById('run-cmd-on-pause').value}`);
-            }
-            if (document.getElementById('apply-on-boot').value) {
-                commands.push(`apply_on_boot=${document.getElementById('apply-on-boot').value}`);
-            }
-            if (document.getElementById('apply-on-plug').value) {
-                commands.push(`apply_on_plug=${document.getElementById('apply-on-plug').value}`);
-            }
-
-            // Execute all commands; executeAccCommand rejects on non-zero exit
-            for (const cmd of commands) {
-                try {
-                    await executeAccCommand(['-s', cmd]);
-                } catch (e) {
-                    showError(`Failed to save: ${cmd}`);
-                    logManager.error(`Config save failed at "${cmd}": ${e}`);
-                    return;
-                }
-            }
-
-            logManager.info("Configuration saved");
-            showError("Configuration saved successfully!");
-            setTimeout(hideError, 3000);
-
-            // Restart accd - nohup+setsid prevents APatch/FolkPatch from killing it
-            try {
-                await commandExecutor.exec('su', ['-c', `sh -c 'nohup setsid ${accPath || 'acc'} -D restart >/dev/null 2>&1 &' &`]);
-            } catch (e) {
-                console.warn("Could not restart accd:", e);
-            }
+            await executeAccCommand(['-s', ...args], 30000);
+            await restartDaemon();
+            await loadCurrentConfig();
+            showError(`Saved: ${changed.join(', ')}`, 'success');
+            logManager.info(`Configuration saved: ${args.join(' ')}`);
         } catch (e) {
-            showError(`Failed to save configuration: ${e}`);
-            logManager.error(`Config save error: ${e}`);
+            const hint = /timed out/.test(String(e)) && changed.includes('max_charging_current')
+                ? ' ACC waits for the charger before it can set a current limit. Plug it in and save again.' : '';
+            showError(`Failed to save configuration: ${e.message || e}.${hint}`);
+            logManager.error(`Config save failed (${args.join(' ')}): ${e}`);
         }
     }
 
@@ -405,15 +356,10 @@ document.addEventListener('DOMContentLoaded', function() {
             await executeAccCommand(['-s', '--reset']);
             await loadCurrentConfig();
             logManager.info("Configuration reset to defaults");
-            showError("Configuration reset to defaults!");
+            showError("Configuration reset to defaults", 'success');
             setTimeout(hideError, 3000);
 
-            // Restart accd - nohup+setsid prevents APatch/FolkPatch from killing it
-            try {
-                await commandExecutor.exec('su', ['-c', `sh -c 'nohup setsid ${accPath || 'acc'} -D restart >/dev/null 2>&1 &' &`]);
-            } catch (e) {
-                console.warn("Could not restart accd:", e);
-            }
+            await restartDaemon();
         } catch (e) {
             showError(`Failed to reset configuration: ${e}`);
             logManager.error(`Config reset error: ${e}`);

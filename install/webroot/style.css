@@ -1221,3 +1221,32 @@ h2.section-divider {
     padding-top: 18px;
     border-top: 1px solid rgba(0, 0, 0, 0.06);
 }
+
+.bridge-problem {
+    max-width: 420px;
+    margin: 0 24px;
+    color: var(--text);
+}
+
+.bridge-problem h2 {
+    font-size: 20px;
+    margin: 0 0 12px;
+}
+
+.bridge-problem p {
+    line-height: 1.5;
+    margin: 0 0 16px;
+}
+
+.bridge-problem pre {
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--card);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 8px;
+    padding: 10px;
+    margin: 0 0 16px;
+    user-select: text;
+    -webkit-user-select: text;
+}

@@ -6,7 +6,11 @@ on:
       - dev
     paths-ignore:
       - '.github/**'
+      - 'docs/**'
       - 'README.html'
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -14,14 +18,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Read version info
         id: version
         run: |
           VERSION=$(grep '^version=' module.prop | cut -d= -f2)
           VERSION_CODE=$(grep '^versionCode=' module.prop | cut -d= -f2)
-          # zip name carries the versionCode in parentheses, e.g. acc-webui_v1.1-test1_(1).zip
+          # no parentheses in the name: FolkPatch and Magisk fail to download such files
           ZIP_NAME="acc-webui_${VERSION}.zip"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "version_code=$VERSION_CODE" >> $GITHUB_OUTPUT
@@ -62,21 +66,25 @@ jobs:
             License.md README.md README.html changelog.md
 
       - name: Create or update release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.version }}
-          name: "${{ steps.version.outputs.version }}"
-          body: |
-            ## Changes
-            See [changelog](https://github.com/${{ github.repository }}/blob/dev/changelog.md) for details.
-
-            ## Supported Root Frameworks
-            - Magisk
-            - KernelSU
-            - APatch
-            - FolkPatch
-          files: ${{ steps.version.outputs.zip_name }}
-          prerelease: ${{ steps.version.outputs.is_prerelease }}
-          make_latest: ${{ steps.version.outputs.is_prerelease == 'false' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version }}
+          ZIP: ${{ steps.version.outputs.zip_name }}
+          PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            exit 0
+          fi
+          cat > notes.md <<EOF
+          ## Changes
+          See [changelog](https://github.com/$GITHUB_REPOSITORY/blob/dev/changelog.md) for details.
+
+          ## Supported Root Frameworks
+          - Magisk
+          - KernelSU
+          - APatch
+          - FolkPatch
+          EOF
+          if [ "$PRERELEASE" = true ]; then FLAGS="--prerelease --latest=false"; else FLAGS="--latest"; fi
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md $FLAGS

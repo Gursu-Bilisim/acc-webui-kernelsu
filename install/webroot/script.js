@@ -2,6 +2,89 @@
 const debugConsole = document.getElementById('debug-console');
 const lastUpdated = document.getElementById('last-updated');
 
+// ---- Root bridge ----
+// KernelSU, APatch and FolkPatch expose window.ksu as a native object that exists before any
+// script runs. WebUI X (v612+) builds window.ksu with a script it injects into the page. That
+// script can run after DOMContentLoaded, or not reach the page at all when the WebView has no
+// document-start scripts. So: wait for it, then fall back to WebUI X's raw bridge.
+const ksuBridge = {
+    _api: null,
+    _pending: null,
+    _seq: 0,
+
+    _find(allowRaw) {
+        try {
+            if (typeof ksu !== 'undefined' && ksu && ksu.exec) return ksu;
+        } catch (e) { /* not ready */ }
+        const raw = window.__mmrlx_bridge;
+        if (allowRaw && raw && raw.invoke) {
+            return {
+                exec(cmd, callback) {
+                    const reply = JSON.parse(raw.invoke('ksu', 'exec', JSON.stringify([cmd, callback])) || '{}');
+                    if (reply && 'e' in reply) throw new Error(reply.e);
+                }
+            };
+        }
+        return null;
+    },
+
+    // Resolves to the exec-capable API, or null if none shows up within the limit.
+    ready(limit = 5000, rawAfter = 1500) {
+        if (this._api) return Promise.resolve(this._api);
+        if (this._pending) return this._pending;
+        const started = Date.now();
+        this._pending = new Promise(resolve => {
+            const check = () => {
+                const waited = Date.now() - started;
+                const api = this._find(waited >= rawAfter);
+                if (api || waited >= limit) {
+                    this._api = api;
+                    this._pending = null;
+                    resolve(api);
+                } else {
+                    setTimeout(check, 50);
+                }
+            };
+            check();
+        });
+        return this._pending;
+    },
+
+    // Runs one shell command. Resolves {errno, stdout, stderr}; rejects on timeout or no bridge.
+    async run(command, timeout = 15000) {
+        const api = await this.ready();
+        if (!api) throw "Root bridge not available";
+        return new Promise((resolve, reject) => {
+            // The counter keeps names unique: commands started in the same millisecond used to
+            // share one callback name and received each other's output.
+            const callback = `acc_cb_${Date.now()}_${++this._seq}`;
+            const timer = setTimeout(() => {
+                window[callback] = () => { delete window[callback]; };
+                reject(`Command timed out after ${timeout}ms`);
+            }, timeout);
+            window[callback] = (errno, stdout, stderr) => {
+                clearTimeout(timer);
+                delete window[callback];
+                resolve({ errno: Number(errno), stdout: stdout || '', stderr: stderr || '' });
+            };
+            try {
+                api.exec(command, callback);
+            } catch (e) {
+                clearTimeout(timer);
+                delete window[callback];
+                reject(`Execution error: ${e}`);
+            }
+        });
+    }
+};
+
+// Quote one argument for the shell. Single quotes stop the outer shell from expanding
+// $, backticks and double quotes that belong to the inner command or to a config value.
+function shellQuote(arg) {
+    const text = String(arg);
+    return /^[A-Za-z0-9_@%+=:,.\/-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
+}
+
 // Enhanced logging system. For now will use the default location.
 const logManager = {
     logDir: '/data/adb/vr25/acc-data/logs',
@@ -21,37 +104,44 @@ const logManager = {
     },
 
     executeCommand: async function(command) {
-        return new Promise((resolve, reject) => {
-            if (typeof ksu !== 'undefined' && ksu.exec) {
-                const callback = `log_callback_${Date.now()}`;
-                window[callback] = function(errno, stdout, stderr) {
-                    delete window[callback];
-                    if (errno === 0) {
-                        resolve(stdout);
-                    } else {
-                        reject(stderr || `Command failed with error ${errno}`);
-                    }
-                };
-                ksu.exec(command, callback);
-            } else {
-                reject("KernelSU API not available");
-            }
-        });
+        const res = await ksuBridge.run(command);
+        if (res.errno === 0) return res.stdout;
+        throw res.stderr || `Command failed with error ${res.errno}`;
     },
 
+    // Log lines are collected and written together. Each write is a separate root shell,
+    // so writing line by line slowed every action down on older devices.
+    _queue: [],
+    _flushTimer: null,
+
     writeLogInternal: async function(level, message) {
-        if (this.shouldLog(level)) {
-            try {
-                const timestamp = new Date().toISOString();
-                const logEntry = `[${timestamp}] [${level}] ${message}`;
-                await this.executeCommand(`echo '${logEntry.replace(/'/g, "'\\''")}' >> "${this.logFile}"`);
-                return true;
-            } catch (e) {
-                console.error(`Failed to write log: ${e}`);
-                return false;
-            }
+        if (!this.shouldLog(level)) return false;
+        this._queue.push(`[${new Date().toISOString()}] [${level}] ${message}`);
+        if (!this._flushTimer) this._flushTimer = setTimeout(() => this.flush(), 2000);
+        return true;
+    },
+
+    flush: async function() {
+        clearTimeout(this._flushTimer);
+        this._flushTimer = null;
+        if (!this._queue.length) return true;
+        const text = this._queue.splice(0).join('\n');
+        try {
+            await this.executeCommand(`echo ${shellQuote(text)} >> "${this.logFile}"`);
+            return true;
+        } catch (e) {
+            console.error(`Failed to write log: ${e}`);
+            return false;
         }
-        return false;
+    },
+
+    // Keep the log file bounded; it reached 15000 lines on devices that ran for a while.
+    trim: async function() {
+        const f = this.logFile;
+        try {
+            await this.executeCommand(
+                `[ "$(wc -l < "${f}" 2>/dev/null || echo 0)" -gt 2000 ] && tail -n ${this.maxLogLines} "${f}" > "${f}.tmp" && cat "${f}.tmp" > "${f}"; rm -f "${f}.tmp"`);
+        } catch (e) { /* non-fatal */ }
     },
 
     shouldLog: function(level) {
@@ -66,6 +156,7 @@ const logManager = {
 
     readLogs: async function() {
         try {
+            await this.flush();
             if (!(await this.ensureLogDirectory())) return "Log directory not accessible";
 
             const fileExists = await this.executeCommand(`[ -f "${this.logFile}" ] && echo "exists"`)
@@ -106,6 +197,7 @@ const logManager = {
 
     clearLogs: async function() {
         try {
+            await this.flush();
             await this.executeCommand(`echo "" > "${this.logFile}"`);
             await this.info("Logs cleared");
             return true;
@@ -117,6 +209,7 @@ const logManager = {
 
     getRecentLogs: async function(lines = 100) {
         try {
+            await this.flush();
             const logs = await this.executeCommand(`tail -n ${lines} "${this.logFile}"`);
             return logs || "No recent logs available";
         } catch (e) {
@@ -142,85 +235,36 @@ function debugLog(message, level = 'DEBUG') {
 }
 
 const commandExecutor = {
-    exec: function(command, args = [], timeout = 15000) {
-        return new Promise((resolve, reject) => {
-            debugLog(`Executing: ${command} ${args.join(' ')}`, 'DEBUG');
-
-            if (typeof ksu !== 'undefined' && ksu.exec) {
-                const callback = `cmd_callback_${Date.now()}`;
-                let timedOut = false;
-                const timer = setTimeout(() => {
-                    timedOut = true;
-                    delete window[callback];
-                    reject(`Command timed out after ${timeout}ms`);
-                }, timeout);
-
-                window[callback] = function(errno, stdout, stderr) {
-                    if (timedOut) return;
-                    clearTimeout(timer);
-                    delete window[callback];
-
-                    if (errno === 0) {
-                        resolve(stdout);
-                    } else {
-                        reject(stderr || `Command failed with error ${errno}`);
-                    }
-                };
-
-                const fullCmd = [command, ...args].map(arg =>
-                    arg.includes(' ') ? `"${arg.replace(/"/g, '\\"')}"` : arg
-                ).join(' ');
-
-                try {
-                    ksu.exec(fullCmd, callback);
-                } catch (e) {
-                    clearTimeout(timer);
-                    reject(`Execution error: ${e}`);
-                }
-            } else {
-                reject("KernelSU API not available");
-            }
-        });
+    // Resolves to stdout; rejects with stderr (or a message) on a non-zero exit.
+    exec: async function(command, args = [], timeout = 15000) {
+        const res = await this.execRaw(command, args, timeout);
+        if (res.errno === 0) return res.stdout;
+        throw res.stderr || `Command failed with error ${res.errno}`;
     },
 
-    // Like exec, but never rejects on non-zero exit; returns {errno, stdout, stderr}.
-    // Use for tools that signal meaningful states via exit codes (e.g. acc -u returns 6 = no update).
-    execRaw: function(command, args = [], timeout = 15000) {
-        return new Promise((resolve, reject) => {
-            debugLog(`Executing (raw): ${command} ${args.join(' ')}`, 'DEBUG');
-
-            if (typeof ksu !== 'undefined' && ksu.exec) {
-                const callback = `cmd_raw_${Date.now()}`;
-                let timedOut = false;
-                const timer = setTimeout(() => {
-                    timedOut = true;
-                    delete window[callback];
-                    reject(`Command timed out after ${timeout}ms`);
-                }, timeout);
-
-                window[callback] = function(errno, stdout, stderr) {
-                    if (timedOut) return;
-                    clearTimeout(timer);
-                    delete window[callback];
-                    resolve({ errno: errno, stdout: stdout || '', stderr: stderr || '' });
-                };
-
-                const fullCmd = [command, ...args].map(arg =>
-                    arg.includes(' ') ? `"${arg.replace(/"/g, '\\"')}"` : arg
-                ).join(' ');
-
-                try {
-                    ksu.exec(fullCmd, callback);
-                } catch (e) {
-                    clearTimeout(timer);
-                    reject(`Execution error: ${e}`);
-                }
-            } else {
-                reject("KernelSU API not available");
-            }
-        });
+    // Like exec, but a non-zero exit is not an error; returns {errno, stdout, stderr}.
+    // Use for tools that signal meaningful states via exit codes.
+    execRaw: async function(command, args = [], timeout = 15000) {
+        debugLog(`Executing: ${[command, ...args].join(' ')}`, 'DEBUG');
+        return ksuBridge.run([command, ...args].map(shellQuote).join(' '), timeout);
     }
 };
+
+// Copy text, with a fallback for WebViews without the async clipboard API.
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed; opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (!ok) throw e;
+    }
+}
 
 function showError(message, type = 'error') {
     const errorBox = document.getElementById('error-display');
@@ -231,13 +275,8 @@ function showError(message, type = 'error') {
     errorBox.onclick = hideError;
     debugLog(`${type.toUpperCase()}: ${message}`, 'INFO');
     // Persist every prompt to a dedicated, timestamped WebUI prompt log
-    try {
-        const ts = new Date().toISOString();
-        const safe = String(message).replace(/'/g, "'\\''");
-        const line = `[${ts}] [${type.toUpperCase()}] ${safe}`;
-        commandExecutor.execRaw('sh', ['-c',
-            `echo '${line}' >> /data/adb/vr25/acc-data/logs/webui-prompts.log`], 5000).catch(() => {});
-    } catch (e) { /* non-fatal */ }
+    const line = `[${new Date().toISOString()}] [${type.toUpperCase()}] ${message}`;
+    ksuBridge.run(`echo ${shellQuote(line)} >> /data/adb/vr25/acc-data/logs/webui-prompts.log`, 5000).catch(() => {});
     clearTimeout(window._errTimer);
     window._errTimer = setTimeout(hideError, (type === 'error' || type === 'warn') ? 6000 : 4000);
 }
@@ -806,48 +845,46 @@ async function initializeUI(accPath) {
         }
     });
 
+    // Checks this project's own release channel. "acc -u" compares against VR25's upstream
+    // version code (202505180), which is always higher than ours, and installing that
+    // would replace this module with plain ACC and remove the WebUI.
     upgradeBtn.addEventListener('click', async () => {
-        if (confirm("Check for ACC updates?")) {
-            const origText = upgradeBtn.textContent;
-            upgradeBtn.disabled = true;
-            upgradeBtn.textContent = 'Checking...';
-            try {
-                // acc -u returns exit 6 when no update is available; don't treat that as an error
-                const res = await commandExecutor.execRaw(accPath, ['-u', '-c', '-n'], 60000);
-                const raw = (res.stdout || '') + ' ' + (res.stderr || '');
-                // Strip download progress noise (#### / #=#=# / 100.0%)
-                const clean = raw
-                    .replace(/\r/g, '\n')
-                    .split('\n')
-                    .map(l => l.replace(/#+/g, '').replace(/\d+\.\d+%/g, '').trim())
-                    .filter(l => l.length > 0)
-                    .join(' ')
-                    .trim();
-
-                if (/no update available/i.test(clean)) {
-                    showError("ACC is up to date", 'info');
-                } else {
-                    const verCode = (clean.match(/\b(\d{6,})\b/) || [])[1];
-                    if (verCode) {
-                        if (confirm(`Update available (${verCode}). Install now?`)) {
-                            upgradeBtn.textContent = 'Updating...';
-                            await commandExecutor.execRaw(accPath, ['-u', '-f'], 120000);
-                            showError("ACC updated. Please reboot to apply.", 'success');
-                        }
-                    } else {
-                        showError("ACC is up to date", 'info');
-                    }
+        const origText = upgradeBtn.textContent;
+        upgradeBtn.disabled = true;
+        upgradeBtn.textContent = 'Checking...';
+        try {
+            const prop = await commandExecutor.exec('cat', ['/data/adb/modules/acc/module.prop']);
+            const field = k => ((prop.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim();
+            const installed = parseInt(field('versionCode'), 10) || 0;
+            const url = field('updateJson');
+            if (!url) throw "updateJson is missing in module.prop";
+            const latest = JSON.parse(await downloadText(url));
+            if (latest.versionCode > installed) {
+                if (confirm(`${latest.version} is available (installed: ${field('version')}). Open the download in your browser?`)) {
+                    await commandExecutor.exec('am', ['start', '-a', 'android.intent.action.VIEW', '-d', latest.zipUrl]);
+                    showError("Flash the downloaded zip in your root manager, then reboot.", 'info');
                 }
-                await logManager.info("Checked for updates");
-            } catch (e) {
-                showError(`Update check failed: ${e}`);
-                await logManager.error(`Update check error: ${e}`);
-            } finally {
-                upgradeBtn.disabled = false;
-                upgradeBtn.textContent = origText;
+            } else {
+                showError(`Up to date: ${field('version')}`, 'info');
             }
+            await logManager.info(`Checked for updates: installed ${installed}, latest ${latest.versionCode}`);
+        } catch (e) {
+            showError(`Update check failed: ${e}`);
+            await logManager.error(`Update check error: ${e}`);
+        } finally {
+            upgradeBtn.disabled = false;
+            upgradeBtn.textContent = origText;
         }
     });
+
+    // The page's own network access can be blocked by the manager; fall back to curl.
+    async function downloadText(url) {
+        try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (res.ok) return await res.text();
+        } catch (e) { /* try the shell */ }
+        return commandExecutor.exec('curl', ['-fsSL', '-m', '20', url], 25000);
+    }
 
     uninstallBtn.addEventListener('click', async () => {
         if (confirm("Are you sure you want to uninstall ACC? This will remove all ACC files and configurations.")) {
@@ -893,7 +930,7 @@ async function initializeUI(accPath) {
             versionBtn.disabled = false;
             versionBtn.textContent = 'Show Version';
             
-            showError("ACC Version: " + version.trim(), 'info');
+            showError("ACC Version: " + cleanVersion(version), 'info');
             await logManager.info("Version checked: " + version.trim());
         } catch (e) {
             versionBtn.disabled = false;
@@ -971,15 +1008,24 @@ async function initializeUI(accPath) {
             modal.style.display = 'block';
             modal.innerHTML = `
                 <div class="modal-content large-modal">
-                    <span class="close" onclick="this.closest('.modal').remove()">&times;</span>
+                    <span class="close">&times;</span>
                     <h2>ACC Log Monitor (Last 100 lines)</h2>
-                    <pre style="max-height: 400px; overflow-y: auto; background: #000; color: #0f0; padding: 12px; white-space: pre-wrap; border-radius: 8px;">${logs || 'No logs available'}</pre>
+                    <pre style="max-height: 400px; overflow-y: auto; background: #000; color: #0f0; padding: 12px; white-space: pre-wrap; border-radius: 8px;"></pre>
                     <div class="button-group" style="margin-top: 16px;">
-                        <button onclick="navigator.clipboard.writeText(\`${logs.replace(/`/g, '\\`')}\`); this.textContent='Copied!';">Copy Logs</button>
-                        <button onclick="this.closest('.modal').remove();">Close</button>
+                        <button data-act="copy">Copy Logs</button>
+                        <button data-act="close">Close</button>
                     </div>
                 </div>
             `;
+            // textContent, not HTML: log lines contain quotes, < and $ that broke the Copy button
+            modal.querySelector('pre').textContent = logs || 'No logs available';
+            modal.querySelector('.close').addEventListener('click', () => modal.remove());
+            modal.querySelector('[data-act="close"]').addEventListener('click', () => modal.remove());
+            modal.querySelector('[data-act="copy"]').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                try { await copyText(logs); btn.textContent = 'Copied'; }
+                catch (e) { btn.textContent = 'Copy failed'; }
+            });
             document.body.appendChild(modal);
             
             // Close modal on outside click
@@ -1135,19 +1181,7 @@ async function initializeUI(accPath) {
             return;
         }
         try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(text);
-            } else {
-                // Fallback for WebViews without async clipboard API
-                const ta = document.createElement('textarea');
-                ta.value = text;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
-            }
+            await copyText(text);
             showError("Prompt log copied to clipboard", 'success');
         } catch (e) {
             showError(`Copy failed: ${e}`);
@@ -1431,8 +1465,8 @@ async function initializeUI(accPath) {
         }
     });
 
-    setInterval(() => { if (!window.__accBusy) loadStatus(); }, 10000);
-    setInterval(() => { if (!window.__accBusy) loadLogs(); }, 30000);
+    setInterval(() => { if (!document.hidden) loadStatus(); }, 10000);
+    setInterval(() => { if (!document.hidden) loadLogs(); }, 30000);
 }
 
 function initializeMainTabs() {
@@ -1498,8 +1532,13 @@ function initializeMainTabs() {
     }
 }
 
-async function loadStatus() {
-    await updateStatus();
+// Slow devices can take longer than the 10 s refresh interval; never run two refreshes at once.
+let statusRefresh = null;
+function loadStatus() {
+    if (!statusRefresh) {
+        statusRefresh = updateStatus().finally(() => { statusRefresh = null; });
+    }
+    return statusRefresh;
 }
 
 // Initialize debug mode from localStorage
@@ -1537,20 +1576,70 @@ function initializeDebugMode() {
     });
 }
 
+// Reload at most once per session, so a manager without a bridge cannot cause a reload loop.
+function reloadOnce() {
+    try {
+        if (sessionStorage.getItem('accBridgeReload')) return false;
+        sessionStorage.setItem('accBridgeReload', '1');
+        if (!sessionStorage.getItem('accBridgeReload')) return false;
+    } catch (e) {
+        return false;
+    }
+    location.reload();
+    return true;
+}
+
+// Replace the loading spinner with an explanation, details for a bug report, and a retry button.
+function showBridgeProblem(title, text) {
+    const overlay = document.getElementById('loading-overlay');
+    if (!overlay) { showError(`${title}. ${text}`); return; }
+    const webview = (navigator.userAgent.match(/Chrome\/[\d.]+/) || ['unknown WebView'])[0];
+    const details = [
+        webview,
+        `ksu: ${typeof window.ksu}`,
+        `WebUI X bridge: ${window.__mmrlx_bridge ? 'yes' : 'no'}`,
+        navigator.userAgent
+    ].join('\n');
+
+    const box = document.createElement('div');
+    box.className = 'bridge-problem';
+    const h = document.createElement('h2');
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = text;
+    const pre = document.createElement('pre');
+    pre.textContent = details;
+    const retry = document.createElement('button');
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => location.reload());
+    box.append(h, p, pre, retry);
+    overlay.replaceChildren(box);
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     try {
         initializeMainTabs();
 
-        if (typeof ksu === 'undefined' || !ksu.exec) {
-            console.error("KernelSU API not available");
-            showError("KernelSU API not available. This webui requires KernelSU to function properly.");
+        if (!(await ksuBridge.ready())) {
+            // WebUI X can register its script after the page has loaded; one reload picks it up.
+            if (reloadOnce()) return;
+            showBridgeProblem("This page has no root access",
+                "The app that opened it did not provide the KernelSU interface (window.ksu). Open the WebUI from KernelSU, APatch, FolkPatch or WebUI X, and keep that app and Android System WebView up to date.");
             return;
         }
 
-        console.log("KernelSU API available, initializing...");
+        try {
+            await ksuBridge.run('id', 10000);
+        } catch (e) {
+            showBridgeProblem("Root commands get no answer",
+                "WebUI X asks for the kernelsu.permission.SHELL permission the first time. Tap Allow in that dialog. In other managers, check that root access is granted.");
+            return;
+        }
+        try { sessionStorage.removeItem('accBridgeReload'); } catch (e) { /* storage blocked */ }
 
         try {
             await logManager.ensureLogDirectory();
+            await logManager.trim();
             await logManager.info("WebView starting");
         } catch (logError) {
             console.warn("Logging initialization failed:", logError);

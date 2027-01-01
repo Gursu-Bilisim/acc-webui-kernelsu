@@ -1,3 +1,15 @@
+**v1.1-test33 (versionCode 73)**
+- WebUI: opens in WebUI X v612 and later. The page waits for the KernelSU interface, falls back to WebUI X's own bridge, and reloads once if needed, instead of stopping at "KernelSU API not available"
+- WebUI: when root access is missing, a screen shows the reason, the WebView version and a Try again button
+- WebUI: commands started at the same moment no longer receive each other's output, which left fields empty and caused timeouts
+- WebUI: Check for Updates follows this project's release channel. It used to offer VR25's upstream build, which would have removed the WebUI
+- WebUI: Charging Switch lists the device's switches, saves the full switch, and can be set back to Automatic
+- WebUI: Save Configuration sends only changed settings, in one ACC call
+- WebUI: profiles load in one ACC call and keep text values with quotes and spaces intact
+- WebUI: log lines are written in batches, webview-acc.log is capped, and status refreshes no longer overlap
+- WebUI: Copy Logs in Log Monitor works with any log content
+- Build: GitHub Actions no longer depends on Node.js 20 actions
+
 **v1.1-test32 (versionCode 63)**
 - WebUI: Active Switch resolves in order: live switch in use (.sw), then config, then a labelled likely pick from working-switches.log
 
