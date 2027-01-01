@@ -1,9 +1,9 @@
 # ACC WebUI — APatch / FolkPatch Compatible
 
-[![Latest release](https://img.shields.io/github/v/release/kgursu/acc-webui-kernelsu?include_prereleases&label=release)](https://github.com/kgursu/acc-webui-kernelsu/releases)
-[![Downloads](https://img.shields.io/github/downloads/kgursu/acc-webui-kernelsu/total?label=downloads)](https://github.com/kgursu/acc-webui-kernelsu/releases)
-[![License](https://img.shields.io/github/license/kgursu/acc-webui-kernelsu?label=license)](License.md)
-[![Stars](https://img.shields.io/github/stars/kgursu/acc-webui-kernelsu?style=flat&label=stars)](https://github.com/kgursu/acc-webui-kernelsu/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/Gursu-Bilisim/acc-webui-kernelsu?include_prereleases&label=release)](https://github.com/Gursu-Bilisim/acc-webui-kernelsu/releases)
+[![Downloads](https://img.shields.io/github/downloads/Gursu-Bilisim/acc-webui-kernelsu/total?label=downloads)](https://github.com/Gursu-Bilisim/acc-webui-kernelsu/releases)
+[![License](https://img.shields.io/github/license/Gursu-Bilisim/acc-webui-kernelsu?label=license)](License.md)
+[![Stars](https://img.shields.io/github/stars/Gursu-Bilisim/acc-webui-kernelsu?style=flat&label=stars)](https://github.com/Gursu-Bilisim/acc-webui-kernelsu/stargazers)
 
 A WebUI front-end for [VR25's Advanced Charging Controller (ACC)](https://github.com/VR-25/acc), forked from [Farrukh2002/acc-webui-kernelsu](https://github.com/Farrukh2002/acc-webui-kernelsu) and made to work on APatch and FolkPatch in addition to KernelSU and Magisk. It manages charge limits, charging switches, the ACC daemon, and logs from a browser-based interface.
 
@@ -11,13 +11,13 @@ A WebUI front-end for [VR25's Advanced Charging Controller (ACC)](https://github
 
 | Status | Config |
 |:---:|:---:|
-| ![Status](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/01-status.png) | ![Config](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/02-config.png) |
+| ![Status](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/01-status.png) | ![Config](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/02-config.png) |
 | **Reset Switches** | **Enable/Disable Switches** |
-| ![Reset Switches](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/03-reset-switches.png) | ![Enable/Disable Switches](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/04-enable-disable-switches.png) |
+| ![Reset Switches](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/03-reset-switches.png) | ![Enable/Disable Switches](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/04-enable-disable-switches.png) |
 | **Logs** | **Service** |
-| ![Logs](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/05-logs.png) | ![Service](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/06-service.png) |
+| ![Logs](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/05-logs.png) | ![Service](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/06-service.png) |
 | **UI** | |
-| ![UI](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/07-ui.png) | |
+| ![UI](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/07-ui.png) | |
 
 ### Tablet / landscape
 
@@ -25,11 +25,11 @@ The interface adapts to wider screens.
 
 | Status | Config |
 |:---:|:---:|
-| ![Tablet Status](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/tablet-01-status.png) | ![Tablet Config](https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/docs/screenshots/tablet-02-config.png) |
+| ![Tablet Status](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/tablet-01-status.png) | ![Tablet Config](https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/docs/screenshots/tablet-02-config.png) |
 
 ## Install
 
-Download the latest `acc-webui_*.zip` from [Releases](https://github.com/kgursu/acc-webui-kernelsu/releases) and flash it in your root manager (APatch, FolkPatch, KernelSU, or Magisk). The WebUI opens from your root manager's module page.
+Download the latest `acc-webui_*.zip` from [Releases](https://github.com/Gursu-Bilisim/acc-webui-kernelsu/releases) and flash it in your root manager (APatch, FolkPatch, KernelSU, or Magisk). The WebUI opens from your root manager's module page.
 
 ---
 
@@ -223,9 +223,8 @@ The initialization script is `/data/adb/vr25/acc/service.sh`.
 
 ### Build Tarballs and Flashable Zips
 
-1. Download and extract the source code: `git clone https://github.com/VR-25/acc.git`
-or `wget  https://github.com/VR-25/acc/archive/master.tar.gz -O - | tar -xz`
-or `curl -L#  https://github.com/VR-25/acc/archive/master.tar.gz | tar -xz`
+1. Download and extract the source code: `git clone https://github.com/Gursu-Bilisim/acc-webui-kernelsu.git`
+or `curl -L#  https://github.com/Gursu-Bilisim/acc-webui-kernelsu/archive/dev.tar.gz | tar -xz`
 
 2. `cd acc*`
 
@@ -244,18 +243,16 @@ To skip generating archives, run the build script with a random argument (e.g. `
 
 - `[export installDir=<parent install dir>] sh install.sh` installs acc from the extracted source.
 
-- `sh install-online.sh [-c|--changelog] [-f|--force] [-k|--insecure] [-n|--non-interactive] [%parent install dir%] [commit]` downloads and installs acc from GitHub - e.g., `sh install-online.sh dev`.
+- `sh install-online.sh [-c|--changelog] [-f|--force] [-n|--non-interactive] [%parent install dir%] [commit]` downloads and installs acc from GitHub - e.g., `sh install-online.sh dev`.
 The order of arguments doesn't matter.
 For upgrades, if `%parent install dir%` is not supplied, the original/current is used.
 
 - `sh install-tarball.sh [module id, default: acc] [parent install dir (e.g., /data/data/mattecarra.accapp/files)]` installs the tarball (`acc*gz`) from the script's location.
-The archive must be in the same directory as this script - and obtained from GitHub: https://github.com/VR-25/acc/archive/$commit.tar.gz (`$commit` examples: `master`, `dev`, `v2020.5.20-rc`).
+The archive must be in the same directory as this script - and obtained from GitHub: https://github.com/Gursu-Bilisim/acc-webui-kernelsu/archive/$commit.tar.gz (`$commit` examples: `dev`, `v1.1-test33`).
 
 - One can also use a single command to download and install acc:
 
-`curl -sSL https://raw.githubusercontent.com/VR-25/acc/dev/install-online.sh | /system/bin/sh -s dev`
-
-`wget -qO- https://raw.githubusercontent.com/VR-25/acc/dev/install-online.sh | /system/bin/sh -s dev`
+`curl -sSL https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/install-online.sh | /system/bin/sh -s dev`
 
 
 #### Notes
@@ -1014,11 +1011,9 @@ Options
 
   -u|--upgrade [-c|--changelog] [-f|--force] [-n|--non-interactive]   Online upgrade/downgrade
     e.g.,
-      acc -u dev (upgrade to the latest dev version)
-      acc -u (latest version from the current branch)
-      acc -u master^1 -f (previous stable release)
-      acc -u -f dev^2 (two dev versions below the latest dev)
-      acc -u v2020.4.8-beta --force (force upgrade/downgrade to v2020.4.8-beta)
+      acc -u dev (upgrade to the current development code)
+      acc -u (latest version on the selected release channel)
+      acc -u v1.1-test33 --force (force upgrade/downgrade to v1.1-test33)
       acc -u -c -n (if update is available, prints version code (integer) and changelog)
       acc -u -c (same as above, but with install prompt)
 

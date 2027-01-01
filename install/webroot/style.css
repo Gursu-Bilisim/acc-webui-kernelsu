@@ -1117,7 +1117,6 @@ button.loading::after {
     .status-value {
         text-align: right;
         font-size: 13px;
-        white-space: nowrap;
     }
 
     .battery-container {

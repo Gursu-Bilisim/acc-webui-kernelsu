@@ -287,9 +287,7 @@ Usage
     例如,
       acc -u dev (升级至最新的 dev 版本)
       acc -u (当前分支的最新版本)
-      acc -u master^1 -f (先前的稳定版本)
-      acc -u -f dev^2 (最新 dev 版本的前两个版本)
-      acc -u v2020.4.8-beta --force (强制升级/降级至 v2020.4.8-beta)
+      acc -u v1.1-test33 --force (强制升级/降级至 v1.1-test33)
       acc -u -c -n (如果有可用的更新, 则打印版本代码 (整数值) 和更新日志)
       acc -u -c (与上面相同, 但带有安装提示)
 

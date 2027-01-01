@@ -368,7 +368,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ---- Update channel management ----
     const CHANNEL_FILE = '/data/adb/vr25/acc-data/update-channel';
-    const REPO_RAW = 'https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev';
+    const REPO_RAW = 'https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev';
 
     function channelJsonUrl(channel) {
         return channel === 'beta' ? `${REPO_RAW}/module-beta.json` : `${REPO_RAW}/module.json`;

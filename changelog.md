@@ -1,3 +1,11 @@
+**v1.1-test34 (versionCode 79)**
+- ACC: acc -u installs from this project's release channel. It used to install VR25's upstream build, which removed the WebUI
+- ACC: acc -u verifies the server certificate and installs only a complete download. It now needs curl; without it, update from the root manager
+- ACC: automatic mode skips blacklisted switches, so it no longer saves one as working when charging stopped for another reason
+- WebUI: the daemon state is correct in every ACC language. A stopped daemon was shown as Running when ACC was not in English
+- WebUI: a long Active Switch value wraps instead of being cut off on phones
+- Module: new name, author and description in the root manager, and links point to the Gursu-Bilisim repository
+
 **v1.1-test33 (versionCode 73)**
 - WebUI: opens in WebUI X v612 and later. The page waits for the KernelSU interface, falls back to WebUI X's own bridge, and reloads once if needed, instead of stopping at "KernelSU API not available"
 - WebUI: when root access is missing, a screen shows the reason, the WebView version and a Try again button

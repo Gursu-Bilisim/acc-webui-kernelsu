@@ -205,13 +205,11 @@ z.B.,
             acc -t /sdcard/experimental_switches.txt (testet eigene/fremde Schalter)
     -T|--logtail Überwachung des accd-Protokolls (tail -F)
         z.B., acc -T
-    -u|--upgrade [-c|--changelog] [-f|--force] [-k|--insecure] [-n|--non-interactive] Online-Upgrade/Downgrade
+    -u|--upgrade [-c|--changelog] [-f|--force] [-n|--non-interactive] Online-Upgrade/Downgrade
         z.B.,
             acc -u dev (Upgrade auf die neueste Entwicklungsversion)
             acc -u (letzte Version aus dem aktuellen Zweig)
-            acc -u master^1 -f (vorherige stabile Version)
-            acc -u -f dev^2 (zwei dev-Versionen unter der neuesten dev)
-            acc -u v2020.4.8-beta --force (erzwingt Upgrade/Downgrade auf v2020.4.8-beta)
+            acc -u v1.1-test33 --force (erzwingt Upgrade/Downgrade auf v1.1-test33)
             acc -u -c -n (wenn ein Update verfügbar ist, wird der Versionscode (Integer) und der Link zum Änderungsprotokoll ausgegeben)
             acc -u -c (wie oben, aber mit Installationsaufforderung)
     -U|--uninstall Vollständiges Entfernen von acc und AccA

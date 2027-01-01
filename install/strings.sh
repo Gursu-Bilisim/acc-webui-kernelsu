@@ -304,11 +304,9 @@ Options
 
   -u|--upgrade [-c|--changelog] [-f|--force] [-n|--non-interactive]   Online upgrade/downgrade
     e.g.,
-      acc -u dev (upgrade to the latest dev version)
-      acc -u (latest version from the current branch)
-      acc -u master^1 -f (previous stable release)
-      acc -u -f dev^2 (two dev versions below the latest dev)
-      acc -u v2020.4.8-beta --force (force upgrade/downgrade to v2020.4.8-beta)
+      acc -u dev (upgrade to the current development code)
+      acc -u (latest version on the selected release channel)
+      acc -u v1.1-test33 --force (force upgrade/downgrade to v1.1-test33)
       acc -u -c -n (if update is available, prints version code (integer) and changelog)
       acc -u -c (same as above, but with install prompt)
 

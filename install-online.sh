@@ -1,12 +1,15 @@
 #!/system/bin/sh
 #
 # $id Online Installer
-# https://raw.githubusercontent.com/VR-25/$id/$commit/install-online.sh
+# Back-end of "acc --upgrade"
 #
 # Copyright 2019-2024, VR25
+# Copyright 2027, Gürsu Bilişim
 # License: GPLv3+
 #
 # Usage: sh install-online.sh [-c|--changelog] [-f|--force] [-n|--non-interactive] [%parent install dir%] [commit]
+#
+# commit: tag, branch or commit ID. Default: latest version on the release channel in use.
 
 
 set +x
@@ -56,56 +59,94 @@ unset f bin_dir busybox_dir magisk_busybox
 
 
 set -eu
-get_ver() { sed -n 's/^versionCode=//p' ${1:-}; }
 
+repo=Gursu-Bilisim/acc-webui-kernelsu
+raw=https://raw.githubusercontent.com/$repo
+workDir=/dev/.$domain/${id}-online
+changelog=false
+force=false
+nonInteractive=false
+commit=
+
+for arg; do
+  case "$arg" in
+    -c|--changelog) changelog=true;;
+    -f|--force) force=true;;
+    -n|--non-interactive) nonInteractive=true;;
+    %*%) arg=${arg#%}; : ${installDir:=${arg%\%}};;
+    ?*) commit=$arg;;
+  esac
+done
+unset arg
+
+get_ver() { sed -n 's/^versionCode=//p' "$@"; }
+
+fail() {
+  echo "$1" >&2
+  rm -rf "$workDir"
+  exit 1
+}
+
+
+rm -rf "$workDir"
+mkdir -p "$workDir"
+
+
+# Whatever is downloaded here runs as root, so the server certificate must be valid.
+# There is no wget fallback, because busybox wget does not verify certificates.
 
 ! test -f /data/adb/vr25/bin/curl || {
   test -x /data/adb/vr25/bin/curl \
     || chmod -R 0755 /data/adb/vr25/bin
 }
 
+curl_=
+for f in $(which curl 2>/dev/null || :) /system/bin/curl; do
+  [ -x $f ] && [ ".$(head -n 1 $f 2>/dev/null | tr -d '\0')" != ".#!/system/bin/sh" ] && { curl_=$f; break; } || :
+done
+unset f
+[ -n "$curl_" ] || fail "curl not found. Update from the root manager, or place a curl binary in /data/adb/vr25/bin/"
 
-set_dl() {
-  if [ ".${1-}" != .wget ] && i=$(which curl) && [ ".$(head -n 1 ${i:-//} 2>/dev/null || :)" != ".#!/system/bin/sh" ]; then
-    curl --help | grep '\-\-dns\-servers' >/dev/null && dns="--dns-servers 9.9.9.9,1.1.1.1" || dns=
-    _curl() {
-      curl $dns --progress-bar --insecure -L "$@" || { set_dl wget; _curl "$@"; }
-    }
-  else
-    _curl() {
-      shift $(($# - 1))
-      PATH=${PATH#*/busybox:} /dev/.vr25/busybox/wget -O - --no-check-certificate $1
-    }
+# static curl builds carry no CA certificates; use Android's
+for d in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
+  [ ! -d $d ] || { for f in $d/*; do cat $f; echo; done > $workDir/ca.pem 2>/dev/null || :; }
+  ! grep -q 'BEGIN CERTIFICATE' $workDir/ca.pem 2>/dev/null || break
+done
+unset d f
+
+_curl() {
+  if grep -q 'BEGIN CERTIFICATE' $workDir/ca.pem 2>/dev/null; then
+    set -- --cacert $workDir/ca.pem "$@"
   fi
+  ! $curl_ --help 2>/dev/null | grep -q '\-\-dns\-servers' || set -- --dns-servers 9.9.9.9,1.1.1.1 "$@"
+  $curl_ --proto '=https' -fL --connect-timeout 20 "$@"
 }
 
-set_dl
 
-
-commit=$(echo "$*" | sed -E 's/%.*%|-c|--changelog|-f|--force|-n|--non-interactive| //g')
-: ${commit:=master}
-
-tarball=https://github.com/VR-25/$id/archive/${commit}.tar.gz
+if [ -z "$commit" ]; then
+  case "$(sed -n 's/^updateJson=//p' /data/adb/$domain/$id/module.prop 2>/dev/null || :)" in
+    *module-beta.json) json=module-beta.json;;
+    *) json=module.json;;
+  esac
+  _curl -sS -o $workDir/update.json $raw/dev/$json || fail "Download failed: $raw/dev/$json"
+  commit=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' $workDir/update.json)
+  [ -n "$commit" ] || fail "No version found in $raw/dev/$json"
+fi
 
 installedVersion=$(get_ver /data/adb/$domain/$id/module.prop 2>/dev/null || :)
 
-onlineVersion=$(_curl https://raw.githubusercontent.com/VR-25/$id/${commit}/module.prop | get_ver)
+_curl -sS -o $workDir/module.prop $raw/$commit/module.prop || fail "Download failed: $raw/$commit/module.prop"
+onlineVersion=$(get_ver $workDir/module.prop)
 
 
-[ -f $PWD/${0##*/} ] || cd $(readlink -f ${0%/*})
-[ -z "${reference-}" ] || cd /dev/.$domain/$id
-rm -rf "./${id}-*/" 2>/dev/null || :
+if [ ${installedVersion:-0} -lt ${onlineVersion:-0} ] || $force; then
 
-
-if [ ${installedVersion:-0} -lt ${onlineVersion:-0} ] \
-  || case "$*" in *-f*|*--force*) true;; *) false;; esac
-then
-
-  ! echo "$@" | grep -Eq '\-\-changelog|\-c' || {
-    if echo "$@" | grep -Eq '\-\-non-interactive|\-n'; then
+  ! $changelog || {
+    if $nonInteractive; then
       echo $onlineVersion
-      echo "https://github.com/VR-25/$id/blob/${commit}/changelog.md"
-      exit 5 # no update available
+      echo "https://github.com/$repo/blob/$commit/changelog.md"
+      rm -rf "$workDir"
+      exit 5 # update available
     else
       echo
       print_available $id $onlineVersion 2>/dev/null \
@@ -116,22 +157,24 @@ then
     fi
   }
 
-  # download and install tarball
-  : ${installDir:=$(echo "$@" | sed -E "s/-c|--changelog|-f|--force|-n|--non-interactive|%|$commit| //g")}
+  echo
+  _curl --progress-bar -o $workDir/src.tar.gz https://github.com/$repo/archive/$commit.tar.gz \
+    || fail "Download failed: https://github.com/$repo/archive/$commit.tar.gz"
+  mkdir $workDir/src
+  tar -xzf $workDir/src.tar.gz -C $workDir/src || fail "The downloaded archive is damaged"
+  rm $workDir/src.tar.gz
+
   export installDir
   set +eu
   trap - EXIT
-  echo
-  _curl $tarball | tar -xz \
-    && ash ${id}-*/install.sh
+  ash $workDir/src/*/install.sh
+  e=$?
+  rm -rf "$workDir"
+  exit $e
 
 else
+  rm -rf "$workDir"
   echo
   print_no_update 2>/dev/null || echo "No update available"
   exit 6
 fi
-
-
-set -eu
-rm -rf "./${id}-*/" 2>/dev/null
-exit 0

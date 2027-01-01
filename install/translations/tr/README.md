@@ -203,7 +203,7 @@ Arşiv yaratma işlemini geçmek için, kurulum script'ini rastgele bir argüman
 
 - `[export installDir=<parent install dir>] sh install.sh` çıkartılmış kaynaktan acc'yi yükler.
 
-- `sh install-online.sh [-c|--changelog] [-f|--force] [-k|--insecure] [-n|--non-interactive] [%parent install dir%] [commit]` acc'yi GitHub'dan indirip kurar - e.g., `sh install-online.sh dev`.
+- `sh install-online.sh [-c|--changelog] [-f|--force] [-n|--non-interactive] [%parent install dir%] [commit]` acc'yi GitHub'dan indirip kurar - e.g., `sh install-online.sh dev`.
 Argümanların sırası fark etmez.
 Güncellemeler için, eğer `%parent install dir%` verilmedi ise, orijinal/var olan kullanılır.
 
@@ -809,13 +809,11 @@ listesine ekle
   -T|--logtail   accd loglarını görüntüle (tail -F)
     e.g., acc -T
 
-  -u|--upgrade [-c|--changelog] [-f|--force] [-k|--insecure] [-n|--non-interactive]   Online güncelleme/sürüm düşürme
+  -u|--upgrade [-c|--changelog] [-f|--force] [-n|--non-interactive]   Online güncelleme/sürüm düşürme
     e.g.,
-      acc -u dev (en son versiyona güncelle)
-      acc -u (bulunulan (branch)'teki son versiyona güncelle)
-      acc -u master^1 -f (bir önceki versiyon)
-      acc -u -f dev^2 (iki versiyon öncesi)
-      acc -u v2020.4.8-beta --force (güncelleme/sürümü düşürmeyi zorla -> v2020.4.8-beta)
+      acc -u dev (geliştirme dalındaki güncel koda geç)
+      acc -u (seçili güncelleme kanalındaki son sürüme güncelle)
+      acc -u v1.1-test33 --force (güncelleme/sürümü düşürmeyi zorla -> v1.1-test33)
       acc -u -c -n (eğer güncelleme varsa, versiyon numarasını yazdır ve changelog(değişimler) linkini göster)
       acc -u -c (same as above, but with install prompt)
 

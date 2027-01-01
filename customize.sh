@@ -6,7 +6,7 @@
 #
 # devs: triple hashtags (###) mark non-generic code
 #
-# APatch/FolkPatch compatibility patch by Kerem
+# APatch/FolkPatch support by Gürsu Bilişim
 # - Detects KSU, APatch/FolkPatch, and Magisk environments
 # - Uses correct busybox paths for each framework
 # - Fixes module directory logic for APatch/FolkPatch (/data/adb/modules)
@@ -226,7 +226,7 @@ fi
 
 ###
 echo "$name $version ($versionCode)
-Copyright 2017-2024, $author
+By $author
 GPLv3+
 
 Installing in $installDir/$id/..."
@@ -254,6 +254,10 @@ cp -R $srcDir/install/* $installDir/$id/
 installDir=$(readlink -f $installDir/$id)
 
 cp $srcDir/module.prop $installDir/
+# back-end of acc --upgrade
+cp -f $srcDir/install-online.sh $installDir/
+# WebUI X caches scripts and styles for a day; a new version number makes it load the new files
+sed -i -E "s/(style\.css|script\.js|config\.js)(\?v=[0-9]+)?\"/\1?v=$versionCode\"/" $installDir/webroot/index.html
 cp -f $srcDir/README.* $data_dir/
 # also keep a copy in the module dir so the WebUI Open Manual button finds it
 cp -f $srcDir/README.md $installDir/ 2>/dev/null || :

@@ -682,34 +682,11 @@ case "${1-}" in
     done
     test ${#array[@]} -lt 2 || unset array[0]
 
-    test -n "$reference" || {
-      grep -Eq '^version=.*-(beta|dev|rc)' $execDir/module.prop \
-        && reference=dev \
-        || reference=master
-    }
-
-    ! test -f /data/adb/vr25/bin/curl || {
-      test -x /data/adb/vr25/bin/curl \
-        || chmod -R 0755 /data/adb/vr25/bin
-    }
-
-    dl() {
-      if [ ".${1-}" != .wget ] && i=$(which curl) && [ ".$(head -n 1 ${i:-//} 2>/dev/null || :)" != ".#!/system/bin/sh" ]; then
-        curl --help | grep '\-\-dns\-servers' >/dev/null && dns="--dns-servers 9.9.9.9,1.1.1.1" || dns=
-        curl $dns --progress-bar --insecure -Lo \
-          $TMPDIR/install-online.sh https://raw.githubusercontent.com/VR-25/acc/dev/install-online.sh || dl wget
-      else
-        PATH=${PATH#*/busybox:} /dev/.vr25/busybox/wget -O $TMPDIR/install-online.sh --no-check-certificate \
-          https://raw.githubusercontent.com/VR-25/acc/dev/install-online.sh
-      fi
-    }
-
-    dl
     trap - EXIT
     set +eu
     installDir=$(readlink -f $execDir)
     installDir=${installDir%/*}
-    . $TMPDIR/install-online.sh "${array[@]}" %$installDir% $reference
+    . $execDir/install-online.sh "${array[@]}" %$installDir% $reference
   ;;
 
   -U|--uninstall)

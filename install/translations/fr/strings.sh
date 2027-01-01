@@ -274,13 +274,11 @@ Options
   -T|--logtail   Surveille le log accd (suivre -F)
     ex, acc -T
 
-  -u|--upgrade [-c|--changelog] [-f|--force] [-k|--insecure] [-n|--non-interactive]   Mise à jour/rétrograde en ligne
+  -u|--upgrade [-c|--changelog] [-f|--force] [-n|--non-interactive]   Mise à jour/rétrograde en ligne
     ex,
       acc -u dev (met à jour par rapport à la dernière version dev)
       acc -u (dernière version de la branche actuelle)
-      acc -u master^1 -f (avant dernière sortie stable)
-      acc -u -f dev^2 (deux versions dev avant la dernière version dev)
-      acc -u v2020.4.8-beta --force (force la mise à jour/rétrograde à v2020.4.8-beta)
+      acc -u v1.1-test33 --force (force la mise à jour/rétrograde à v1.1-test33)
       acc -u -c -n (si une mise à jour est diponible, affiche le code de version (nombre entier) et le lien du journal des modifications)
       acc -u -c (pareil qu'au dessus, mais avec une invité d'installation)
 

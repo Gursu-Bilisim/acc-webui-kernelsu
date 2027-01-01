@@ -32,7 +32,7 @@ if [ -f $dataDir/update-channel ]; then
     beta) _json=module-beta.json ;;
     *)    _json=module.json ;;
   esac
-  _url="https://raw.githubusercontent.com/kgursu/acc-webui-kernelsu/dev/$_json"
+  _url="https://raw.githubusercontent.com/Gursu-Bilisim/acc-webui-kernelsu/dev/$_json"
   for _p in /data/adb/modules/$id/module.prop /data/adb/$domain/$id/module.prop; do
     [ -f "$_p" ] && sed -i "s|^updateJson=.*|updateJson=$_url|" "$_p" 2>/dev/null || :
   done

@@ -350,16 +350,11 @@ async function updateStatus() {
             }
         });
 
-        // Update daemon status by querying ACC directly (acc -D => "accd," running / "accd." stopped)
+        // Exit code 9 means the daemon is not running. The message itself depends on ACC's language.
         let daemonRunning = true;
         try {
             const d = await commandExecutor.execRaw(globalAccPath, ['-D'], 10000);
-            const dout = (d.stdout || '').trim();
-            if (/accd\.|not running|stopped|isn't running/i.test(dout)) {
-                daemonRunning = false;
-            } else if (/accd,|running/i.test(dout)) {
-                daemonRunning = true;
-            }
+            daemonRunning = d.errno !== 9;
         } catch (e) { /* keep default */ }
 
         document.getElementById('daemon-status').textContent = daemonRunning ? 'Running' : 'Stopped';
@@ -845,9 +840,7 @@ async function initializeUI(accPath) {
         }
     });
 
-    // Checks this project's own release channel. "acc -u" compares against VR25's upstream
-    // version code (202505180), which is always higher than ours, and installing that
-    // would replace this module with plain ACC and remove the WebUI.
+    // Checks the release channel selected in module.prop, the same one "acc -u" uses.
     upgradeBtn.addEventListener('click', async () => {
         const origText = upgradeBtn.textContent;
         upgradeBtn.disabled = true;
@@ -978,7 +971,7 @@ async function initializeUI(accPath) {
             await logManager.info("README displayed");
         } else {
             // Fallback: open the online manual in a browser
-            const url = 'https://github.com/kgursu/acc-webui-kernelsu/blob/dev/README.md';
+            const url = 'https://github.com/Gursu-Bilisim/acc-webui-kernelsu/blob/dev/README.md';
             try {
                 await commandExecutor.exec('su', ['-c', `am start -a android.intent.action.VIEW -d ${url}`]);
                 showError("Opening manual in browser...", 'info');
